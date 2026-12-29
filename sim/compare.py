@@ -7,8 +7,16 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from sim.policies import CalibratedWorkRate, InFlight, RateAndBacklog, TokenBacklog, Utilisation, Waiting
-from sim.replay import Arrival, Outcome, Policy, Scenario, load_trace, replay
+from sim.policies import (
+    BestThroughput,
+    CalibratedWorkRate,
+    InFlight,
+    RateAndBacklog,
+    TokenBacklog,
+    Utilisation,
+    Waiting,
+)
+from sim.replay import Arrival, Outcome, Policy, Scenario, load_trace, replay, scaled
 from sim.replica import ReplicaModel
 
 DATA = Path(__file__).parents[1] / "data"
@@ -42,7 +50,13 @@ OTHERS = (
     ),
 )
 VARIANTS = (
-    replace(SCALER, settings=(0.5, 0.6, 0.8, 0.9)),
+    replace(SCALER, settings=(0.4, 0.5, 0.6, 0.8, 0.9)),
+    Candidate(
+        "best throughput",
+        "target load {}",
+        (0.4, 0.5, 0.6, 0.7, 0.8, 0.9),
+        lambda n, _, scenario: BestThroughput(scenario.target_wait, n),
+    ),
     Candidate(
         "rate + backlog / wait",
         "target load {}",
@@ -55,7 +69,7 @@ CANDIDATES = (SCALER, *OTHERS, *VARIANTS)
 BASE = Scenario()
 SMALL_CACHE = replace(BASE.replica, kv_tokens=60_000)
 SENSITIVITY = {
-    "as above": BASE,
+    "base": BASE,
     "start within 5 s": replace(BASE, target_wait=5.0),
     "start within 30 s": replace(BASE, target_wait=30.0),
     "cold start 30 s": replace(BASE, cold_start=30.0),
@@ -67,15 +81,20 @@ SENSITIVITY = {
     "least busy replica first": replace(BASE, least_busy_routing=True),
     "at most 10 replicas": replace(BASE, max_replicas=10),
     "scale-down window 900 s": replace(BASE, scale_down_window=900.0),
+    "prompts ten times as long": replace(BASE, prompt_scale=10),
 }
 
-trace = functools.cache(lambda name: load_trace(DATA / f"AzureLLMInferenceTrace_{name}.csv"))
 Outcomes = dict[tuple[str, float], Outcome]
+
+
+@functools.cache
+def traffic(name: str, prompt_scale: int) -> list[Arrival]:
+    return scaled(load_trace(DATA / f"AzureLLMInferenceTrace_{name}.csv"), prompt_scale)
 
 
 def run(job: tuple[str, int, float, Scenario]) -> Outcome:
     name, candidate, setting, scenario = job
-    arrivals = trace(name)
+    arrivals = traffic(name, scenario.prompt_scale)
     return replay(arrivals, CANDIDATES[candidate].build(setting, arrivals, scenario), scenario)
 
 
@@ -103,13 +122,9 @@ def row(candidate: Candidate, setting: float, outcome: Outcome) -> str:
     return f"  {candidate.name:23} {text:18} {outcome.in_time:7.1%} {outcome.replica_hours:14.2f}"
 
 
-def result(name: str, outcomes: Outcomes) -> None:
-    prompts, outputs = (
-        sum(getattr(a, field) for a in trace(name)) / len(trace(name)) for field in ("prompt", "output")
-    )
-    print(
-        f"\n{name}: {len(trace(name)):,} requests, {prompts:,.0f} prompt and {outputs:,.0f} generated tokens on average"
-    )
+def result(name: str, arrivals: Sequence[Arrival], outcomes: Outcomes) -> None:
+    prompt, output = (sum(getattr(a, field) for a in arrivals) / len(arrivals) for field in ("prompt", "output"))
+    print(f"\n{name}: {len(arrivals):,} requests of {prompt:,.0f} prompt and {output:,.0f} generated tokens on average")
     print(f"  {'policy':23} {'setting':18} {'in time':>7} {'replica hours':>14}")
     scaler = outcomes[SCALER.name, SCALER.settings[0]]
     print(row(SCALER, SCALER.settings[0], scaler))
@@ -123,14 +138,14 @@ def result(name: str, outcomes: Outcomes) -> None:
             print(row(candidate, setting, outcome), f"{outcome.replica_hours / scaler.replica_hours - 1:+7.0%}")
 
 
-def compare(pool: ProcessPoolExecutor) -> None:
-    print(f"In time: a request starts within {BASE.target_wait:.0f} s. A new replica takes {BASE.cold_start:.0f} s.")
+def compare(pool: ProcessPoolExecutor, scenario: Scenario) -> None:
+    print(f"In time: starts within {scenario.target_wait:.0f} s. A new replica takes {scenario.cold_start:.0f} s.")
     print(f"Averages of {len(FIRST_SYNCS)} replays with the first look of the HPA at different moments.")
     print("For every other policy, the cheapest setting that gets as many requests in time as this scaler does,")
     print("picked after seeing the results.")
-    measured = {name: measure(pool, name, BASE, CANDIDATES) for name in TRACES}
+    measured = {name: measure(pool, name, scenario, CANDIDATES) for name in TRACES}
     for name, outcomes in measured.items():
-        result(name, outcomes)
+        result(name, traffic(name, scenario.prompt_scale), outcomes)
     print("\nEvery setting tried")
     for name, outcomes in measured.items():
         print(f"\n{name}")
@@ -158,10 +173,15 @@ def sensitivity(pool: ProcessPoolExecutor) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--sensitivity", action="store_true", help="vary the assumptions of the model")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--sensitivity", action="store_true", help="every scenario, one line each")
+    choice.add_argument("--scenario", choices=SENSITIVITY, default="base", metavar="NAME", help="one scenario in full")
     arguments = parser.parse_args()
     with ProcessPoolExecutor() as pool:
-        (sensitivity if arguments.sensitivity else compare)(pool)
+        if arguments.sensitivity:
+            sensitivity(pool)
+        else:
+            compare(pool, SENSITIVITY[arguments.scenario])
 
 
 if __name__ == "__main__":
