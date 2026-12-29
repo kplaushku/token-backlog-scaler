@@ -43,13 +43,13 @@ def keda() -> Iterator[ExternalScalerStub]:
 
 class Pods:
     def __init__(self) -> None:
-        self.samples: dict[str, PodSample | None] | LookupError = {"10.0.0.1:8000": PodSample(0, 0, 0)}
+        self.samples: dict[str, PodSample | None] | ConnectionError = {"10.0.0.1:8000": PodSample(0, 0, 0)}
         self.asked: list[tuple[str, str, int]] = []
         self.now = 100.0
 
     async def read(self, name: str, namespace: str, port: int) -> dict[str, PodSample | None]:
         self.asked.append((name, namespace, port))
-        if isinstance(self.samples, LookupError):
+        if isinstance(self.samples, ConnectionError):
             raise self.samples
         return self.samples
 
@@ -109,7 +109,7 @@ def test_bad_settings_are_explained_by_get_metrics(keda: ExternalScalerStub, pod
 def test_no_answer_is_an_error_and_not_a_zero(keda: ExternalScalerStub, pods: Pods) -> None:
     load(keda)
     pods.now += 15
-    pods.samples = LookupError("none of the 3 pods behind vllm-pods.models.svc answered")
+    pods.samples = ConnectionError("none of the 3 pods behind vllm-pods.models.svc answered")
     with pytest.raises(grpc.RpcError) as error:
         load(keda)
     assert error.value.code() == grpc.StatusCode.UNAVAILABLE

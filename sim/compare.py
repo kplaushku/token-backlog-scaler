@@ -36,16 +36,17 @@ class Candidate:
 SCALER = Candidate(
     "this scaler", "target load {}", (0.7,), lambda n, _, scenario: TokenBacklog(scenario.target_wait, n)
 )
-FIXED = Candidate("fixed size", "{} replicas", range(1, 21), lambda n, *_: int(n))
 OTHERS = (
-    FIXED,
+    Candidate("fixed size", "{} replicas", range(1, 21), lambda n, *_: int(n)),
     Candidate("GPU utilisation", "{}%", range(30, 100, 10), lambda n, *_: Utilisation(n)),
-    Candidate("requests waiting", "{} per replica", (1, 2, 5, 10, 25), lambda n, *_: Waiting(n)),
-    Candidate("requests in flight", "{} per replica", (1, 2, 4, 8, 12, 16, 24, 32, 48, 64), lambda n, *_: InFlight(n)),
+    Candidate("requests waiting", "{} per replica", (0.25, 0.5, 1, 2, 5, 10, 25), lambda n, *_: Waiting(n)),
+    Candidate(
+        "requests in flight", "{} per replica", (1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96), lambda n, *_: InFlight(n)
+    ),
     Candidate(
         "work rate, load tested",
         "{} of capacity",
-        (0.4, 0.5, 0.6, 0.7, 0.8, 0.9),
+        (0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1),
         lambda n, arrivals, scenario: CalibratedWorkRate(n, arrivals, scenario.replica),
     ),
 )
@@ -93,6 +94,7 @@ def traffic(name: str, prompt_scale: int) -> list[Arrival]:
 
 
 def run(job: tuple[str, int, float, Scenario]) -> Outcome:
+    # lambdas cannot be pickled
     name, candidate, setting, scenario = job
     arrivals = traffic(name, scenario.prompt_scale)
     return replay(arrivals, CANDIDATES[candidate].build(setting, arrivals, scenario), scenario)

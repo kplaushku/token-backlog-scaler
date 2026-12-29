@@ -105,7 +105,7 @@ class Scaler(ExternalScalerServicer):
             decision = await self._decide(request.scaledObjectRef)
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
-        except LookupError as error:
+        except ConnectionError as error:
             # on an error the HPA keeps the current replicas
             await context.abort(grpc.StatusCode.UNAVAILABLE, str(error))
         return GetMetricsResponse(metricValues=[MetricValue(metricName=METRIC, metricValueFloat=decision.load)])

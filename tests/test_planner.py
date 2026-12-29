@@ -134,6 +134,19 @@ def test_before_a_queue_was_seen_it_gives_back_replicas_that_others_could_replac
     assert fleet.decision.load / 0.5 < 1
 
 
+def test_what_a_pod_did_more_than_five_minutes_ago_gives_back_no_replica() -> None:
+    fleet = Fleet("a", "b", "c", "d")
+    for name in "abcd":
+        fleet.step(name, done=60)
+    fleet.read()
+    for _ in range(int(WINDOW) // SECONDS + 1):
+        for name in "abcd":
+            fleet.step(name, done=5)
+        fleet.read()
+    assert fleet.decision.throughput is None
+    assert 3 < fleet.decision.load / 0.5 < 4
+
+
 def test_requests_waiting_for_a_deployment_that_never_answered_any_keep_it_as_it_is() -> None:
     fleet = Fleet("a", "b")
     fleet.step("a", waiting=5)
