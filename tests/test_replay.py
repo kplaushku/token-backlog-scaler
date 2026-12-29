@@ -4,8 +4,16 @@ from pathlib import Path
 
 import pytest
 
-from sim.policies import CalibratedWorkRate, InFlight, Utilisation, Waiting
-from sim.replay import Arrival, Scenario, load_trace, replay
+from sim.policies import (
+    BestThroughput,
+    CalibratedWorkRate,
+    InFlight,
+    RateAndBacklog,
+    TokenBacklog,
+    Utilisation,
+    Waiting,
+)
+from sim.replay import Arrival, Scenario, load_trace, replay, scaled
 from sim.replica import Replica, ReplicaModel, Request
 
 DATA = Path(__file__).parents[1] / "data"
@@ -69,6 +77,26 @@ def test_what_the_baselines_measure() -> None:
     assert InFlight(5).metric(3.0, replicas) == 3
     busy.advance(15.0)
     assert Utilisation(80).metric(15.0, replicas) == pytest.approx(100, abs=2)
+
+
+def test_the_scaler_and_the_two_rules_it_was_chosen_over() -> None:
+    metrics = {}
+    for policy in (TokenBacklog(10, 1), BestThroughput(10, 1), RateAndBacklog(10, 1)):
+        replica = Replica(ReplicaModel(), 0.0)
+        for _ in range(60):
+            replica.waiting.append(Request(0.0, 1_000, 1))
+        for now, prompts in ((0, 0), (15, 15), (30, 60)):
+            replica.prompt_tokens, replica.first_tokens = prompts * 1_000, prompts
+            metrics[type(policy)] = policy.metric(now, {"only": replica})
+    assert metrics[TokenBacklog] == pytest.approx(120_000 / 40 / 2_000)
+    assert metrics[BestThroughput] == pytest.approx(120_000 / 40 / 3_000)
+    assert metrics[RateAndBacklog] == pytest.approx((120_000 / 30 + 60_000 / 10) / 3_000)
+
+
+def test_longer_prompts_keep_the_tokens_and_not_the_requests() -> None:
+    arrivals = [Arrival(0.0, 10, 1), Arrival(1.0, 20, 2), Arrival(2.0, 30, 3)]
+    assert scaled(arrivals, 1) == arrivals
+    assert scaled(arrivals, 2) == [Arrival(0.0, 20, 1), Arrival(2.0, 60, 3)]
 
 
 def test_the_load_tested_work_rate_is_one_replica_at_its_limit() -> None:
