@@ -1,0 +1,32 @@
+# For a Deployment named vllm with the label app=vllm, port 8000.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-pods
+spec:
+  clusterIP: None
+  selector: { app: vllm }
+  ports:
+    - { name: http, port: 8000 }
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm
+spec:
+  scaleTargetRef: { name: vllm }
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  triggers:
+    - type: external
+      metadata:
+        scalerAddress: token-backlog-scaler.keda:6000
+        service: vllm-pods
+        port: "8000"
+        targetWaitSeconds: "10" # max wait before a request starts
+        targetLoad: "0.7" # load per replica, 1 is full speed
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
