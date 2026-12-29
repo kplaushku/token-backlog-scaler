@@ -1,0 +1,48 @@
+[project]
+name = "token-backlog-scaler"
+version = "0.1.0"
+description = "KEDA external scaler that sizes a vLLM deployment from the tokens it has to process"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kristijan Plaushku" }]
+dependencies = [
+    "grpcio>=1.86.1,<2",
+    "prometheus-client>=0.27,<1",
+    "protobuf>=7.37,<8",
+]
+
+[dependency-groups]
+dev = [
+    "grpcio-tools>=1.86.1,<2",
+    "mypy>=2.5,<3",
+    "pytest>=9.2,<10",
+    "ruff>=0.17.8,<0.18",
+    "types-grpcio>=1.0",
+    "types-protobuf>=7.37",
+]
+
+[build-system]
+requires = ["uv_build>=0.12,<0.15"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["src/token_backlog_scaler/externalscaler_pb2*"]
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "C4", "E", "F", "I", "PERF", "PT", "RUF", "SIM", "UP", "W"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+exclude = ["externalscaler_pb2"]
+
+[[tool.mypy.overrides]]
+module = "grpc_tools.*"
+ignore_missing_imports = true
