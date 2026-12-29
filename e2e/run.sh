@@ -55,9 +55,9 @@ within 60 explained || fail "the events of the ScaledObject do not explain the w
 say "What the events of a ScaledObject with a wrong setting say:"
 mistakes | grep targetWaitSeconds | sort -u
 
-say "Sending 5 requests of 1,000 tokens per second for 60 seconds; a replica can process 2 per second"
+say "Sending 5 requests of 1,000 tokens per second for 45 seconds; a replica can process 2 per second"
 k run load --image=fake-vllm:e2e --restart=Never --command -- \
-  /app/.venv/bin/python -m e2e.load http://vllm:8000 5 60 >/dev/null
+  /app/.venv/bin/python -m e2e.load http://vllm:8000 5 45 >/dev/null
 began=$SECONDS
 most=1
 printf '%8s %9s %6s %12s\n' second replicas ready "load/replica"
@@ -66,7 +66,7 @@ while :; do
   printf '%8d %9d %6d %12s\n' $((SECONDS - began)) "$wanted" "${ready:-0}" "$(metric)"
   if ((wanted > most)); then most=$wanted; fi
   if ((most > 1 && wanted == 1)); then break; fi
-  if ((SECONDS - began > 330)); then fail "after 330 seconds there are still $wanted replicas, at most there were $most"; fi
+  if ((SECONDS - began > 280)); then fail "after 280 seconds there are still $wanted replicas, at most there were $most"; fi
   sleep 10
 done
 ((most >= 3)) || fail "at most $most replicas, where the load needed 3 or more"
