@@ -40,7 +40,7 @@ select = ["ASYNC", "B", "C4", "E", "F", "I", "PERF", "PT", "RUF", "SIM", "UP", "
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "sim", "tests"]
 exclude = ["externalscaler_pb2"]
 
 [[tool.mypy.overrides]]
