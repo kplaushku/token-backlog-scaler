@@ -14,7 +14,10 @@ from token_backlog_scaler.planner import PodSample
 log = logging.getLogger(__name__)
 
 WAITING = "vllm:num_requests_waiting"
-PROMPT_TOKENS = "vllm:prompt_tokens_total"
+# without tokens from the prefix cache
+PROMPT_TOKENS = "vllm:prompt_tokens_by_source_total"
+COMPUTED = "local_compute"
+# moves together with the token counter, unlike vllm:request_prompt_tokens
 FIRST_TOKENS = "vllm:time_to_first_token_seconds_count"
 NAMES = (WAITING, PROMPT_TOKENS, FIRST_TOKENS)
 
@@ -60,7 +63,7 @@ def parse(page: str) -> PodSample:
     totals: dict[str, float] = {}
     for family in text_string_to_metric_families("\n".join(lines)):
         for sample in family.samples:
-            if sample.name in NAMES:
+            if sample.name in NAMES and sample.labels.get("source", COMPUTED) == COMPUTED:
                 totals[sample.name] = totals.get(sample.name, 0.0) + sample.value
     missing = [name for name in NAMES if name not in totals]
     if missing:

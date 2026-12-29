@@ -16,12 +16,14 @@ from token_backlog_scaler.vllm import parse, read_pods
 CAPTURED = (Path(__file__).parent / "data/vllm-0.36.0-metrics.txt").read_text()
 
 
-def page(waiting: float = 1, prompt_tokens: float = 2_000, first_tokens: float = 2, engine: int = 0) -> str:
-    labels = f'{{engine="{engine}",model_name="a}}b"}}'
+def page(waiting: float = 1, computed: float = 2_000, first_tokens: float = 2, engine: int = 0) -> str:
+    labels = f'engine="{engine}",model_name="a}}b"'
     return (
-        f"# TYPE vllm:num_requests_waiting gauge\nvllm:num_requests_waiting{labels} {waiting}\n"
-        f"vllm:prompt_tokens_total{labels} {prompt_tokens}\n"
-        f"vllm:time_to_first_token_seconds_count{labels} {first_tokens}\n"
+        f"# TYPE vllm:num_requests_waiting gauge\nvllm:num_requests_waiting{{{labels}}} {waiting}\n"
+        f'vllm:num_requests_waiting_by_reason{{{labels},reason="capacity"}} {waiting}\n'
+        f'vllm:prompt_tokens_by_source_total{{{labels},source="local_compute"}} {computed}\n'
+        f'vllm:prompt_tokens_by_source_total{{{labels},source="local_cache_hit"}} 77000\n'
+        f"vllm:time_to_first_token_seconds_count{{{labels}}} {first_tokens}\n"
     )
 
 
@@ -36,6 +38,11 @@ def test_the_captured_page_shows_why_the_prompt_histogram_is_not_used() -> None:
     assert f"vllm:request_prompt_tokens_sum{labels} 300.0" in lines
 
 
+def test_tokens_from_the_prefix_cache_are_not_work() -> None:
+    assert "77000" in page()
+    assert parse(page(computed=32)).prompt_tokens == 32
+
+
 def test_the_engines_of_a_pod_add_up() -> None:
     assert parse(page(1, 2_000, 2, engine=0) + page(3, 500, 1, engine=1)) == PodSample(4, 2_500, 3)
 
@@ -43,11 +50,11 @@ def test_the_engines_of_a_pod_add_up() -> None:
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        ("", "the page has no vllm:num_requests_waiting, vllm:prompt_tokens_total, vllm:time_to_first_token"),
+        ("", "the page has no vllm:num_requests_waiting, vllm:prompt_tokens_by_source_total, vllm:time_to_first"),
         ("<html>It works!</html>", "the page has no vllm:num_requests_waiting"),
-        (page().replace("prompt_tokens_total", "prompt_tokens"), "the page has no vllm:prompt_tokens_total$"),
+        (page().replace("local_compute", "disk"), "the page has no vllm:prompt_tokens_by_source_total$"),
         (page(waiting=float("nan")), "impossible values"),
-        (page(prompt_tokens=-1), "impossible values"),
+        (page(computed=-1), "impossible values"),
     ],
 )
 def test_pages_that_are_not_from_vllm(text: str, message: str) -> None:
