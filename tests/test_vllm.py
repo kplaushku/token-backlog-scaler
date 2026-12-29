@@ -168,11 +168,11 @@ def test_no_answer_at_all_is_an_error(two_pods: tuple[Pod, Pod]) -> None:
     for pod in two_pods:
         pod.answer = answers("busy", 503)
     with pytest.raises(
-        LookupError, match=r"none of the 2 pods behind vllm-pods\.models\.svc answered.*is \d+ the port"
+        ConnectionError, match=r"none of the 2 pods behind vllm-pods\.models\.svc answered.*is \d+ the port"
     ):
         read(two_pods)
 
 
 def test_no_pod_at_all_is_an_error(two_pods: tuple[Pod, Pod]) -> None:
-    with pytest.raises(LookupError, match=r"other\.models\.svc has no address \(Name or service not known\)"):
+    with pytest.raises(ConnectionError, match=r"other\.models\.svc has no address \(Name or service not known\)"):
         read(two_pods, service="other")

@@ -31,7 +31,7 @@ async def read_pods(service: str, namespace: str, port: int) -> dict[str, PodSam
     try:
         found = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as error:
-        raise LookupError(
+        raise ConnectionError(
             f"{host} has no address ({error.strerror}): is it a headless Service, and is one of its pods ready?"
         ) from error
     ips = sorted({str(address[0]) for *_, address in found})
@@ -39,7 +39,7 @@ async def read_pods(service: str, namespace: str, port: int) -> dict[str, PodSam
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=TIMEOUT)) as session:
         samples = await asyncio.gather(*(_read_pod(session, address) for address in addresses))
     if not any(samples):
-        raise LookupError(
+        raise ConnectionError(
             f"none of the {len(samples)} pods behind {host} answered with vLLM metrics: is {port} the port of vLLM?"
         )
     return dict(zip(addresses, samples, strict=True))
