@@ -5,6 +5,48 @@ from collections.abc import Mapping, Sequence
 
 from sim.replay import SYNC_SECONDS, Arrival
 from sim.replica import Replica, ReplicaModel, Request
+from token_backlog_scaler.planner import Planner, PodSample, Reading
+
+
+class TokenBacklog:
+    planner_class = Planner
+
+    def __init__(self, target_wait: float, target_load: float) -> None:
+        self.target = target_load
+        self.planner = self.planner_class(target_wait, target_load)
+
+    def metric(self, now: float, replicas: Mapping[str, Replica]) -> float:
+        samples = {
+            name: PodSample(len(replica.waiting), replica.prompt_tokens, replica.first_tokens)
+            for name, replica in replicas.items()
+        }
+        return self.planner.observe(now, samples).load
+
+
+class _BestThroughput(Planner):
+    def _throughput(self) -> float | None:
+        return max((tokens / seconds for seconds, tokens in self._with_queue), default=None)
+
+
+class _RateAndBacklog(_BestThroughput):
+    def _needed_rate(self, now: Reading) -> float:
+        if not self._history:
+            return 0.0
+        minute_ago = next((r for r in reversed(self._history) if r.at <= now.at - 60), self._history[0])
+        rate = (now.arrived - minute_ago.arrived) / (now.at - minute_ago.at)
+        return max(0.0, rate) + (now.arrived - now.processed) / self.target_wait
+
+
+class BestThroughput(TokenBacklog):
+    """Variant: best instead of average throughput."""
+
+    planner_class = _BestThroughput
+
+
+class RateAndBacklog(TokenBacklog):
+    """First version: (arrival rate + backlog / target wait) / best throughput."""
+
+    planner_class = _RateAndBacklog
 
 
 class Utilisation:

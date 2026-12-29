@@ -3,7 +3,7 @@
 import csv
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -30,6 +30,7 @@ class Scenario:
     max_replicas: int = 20
     scale_down_window: float = 300.0
     least_busy_routing: bool = False
+    prompt_scale: int = 1
     first_sync: float = SYNC_SECONDS
 
 
@@ -121,6 +122,10 @@ def replay(arrivals: Sequence[Arrival], policy: Policy | int, scenario: Scenario
     deployment.close(requests[-1].arrived)
     in_time = sum(r.started is not None and r.started - r.arrived <= scenario.target_wait for r in requests)
     return Outcome(in_time / len(requests), deployment.paid_seconds / 3600)
+
+
+def scaled(arrivals: Sequence[Arrival], times: int) -> list[Arrival]:
+    return [replace(arrival, prompt=arrival.prompt * times) for arrival in arrivals[::times]]
 
 
 def load_trace(path: Path) -> list[Arrival]:
