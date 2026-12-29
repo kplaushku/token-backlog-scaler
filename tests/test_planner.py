@@ -109,12 +109,16 @@ def test_the_first_reading_asks_for_what_is_there() -> None:
     assert fleet.decision.load / 0.5 == 3
 
 
-def test_before_a_queue_was_seen_it_never_asks_for_more_replicas() -> None:
+def test_the_first_sight_of_a_queue_is_no_reason_to_add_replicas() -> None:
     fleet = Fleet("a", "b")
-    for done in (10, 20, 40, 80, 160):
-        fleet.step("a", done=done)
-        fleet.step("b", done=done)
-        assert fleet.read().load / 0.5 <= 2
+    fleet.step("a", done=10, waiting=100)
+    fleet.step("b", done=10)
+    assert fleet.read().throughput is None
+    assert fleet.decision.load / 0.5 == 2
+    fleet.step("a", done=30, waiting=100)
+    fleet.step("b", done=10)
+    assert fleet.read().throughput == 2_000
+    assert fleet.decision.load / 0.5 > 2
 
 
 def test_before_a_queue_was_seen_it_gives_back_replicas_that_others_could_replace() -> None:
