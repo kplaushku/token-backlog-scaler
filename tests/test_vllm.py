@@ -151,7 +151,7 @@ def test_every_pod_behind_the_service_is_read(two_pods: tuple[Pod, Pod]) -> None
 
 @pytest.mark.parametrize(
     "answer",
-    [hangs, drips, redirects, answers("busy", 503), answers("<html/>"), answers(page() + "#" * 1_000)],
+    [hangs, drips, redirects, answers(page(), 503), answers("<html/>"), answers(page() + "#" * 1_000)],
     ids=["hangs", "drips", "redirects", "error", "not vllm", "too large"],
 )
 def test_a_pod_that_does_not_answer_is_none(
