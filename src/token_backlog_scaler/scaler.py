@@ -127,14 +127,14 @@ class Scaler(ExternalScalerServicer):
 
 def _explain(ref: ScaledObjectRef, settings: Settings, pods: int, decision: Decision) -> None:
     log.info(
-        "%s/%s: %d pods (%d silent), %d requests waiting, %.0f tokens/s needed, %s per replica, load %.2f, wants %d",
+        "%s/%s: pods=%d silent=%d waiting=%.0f needed=%.0f throughput=%s load=%.2f replicas=%d",
         ref.namespace,
         ref.name,
         pods,
         decision.silent,
         decision.waiting,
         decision.needed,
-        "unknown" if decision.throughput is None else f"{decision.throughput:.0f}",
+        "unknown" if decision.throughput is None else round(decision.throughput),
         decision.load,
         math.ceil(round(decision.load / settings.target_load, 3)),
     )
