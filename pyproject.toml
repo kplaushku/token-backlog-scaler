@@ -40,7 +40,7 @@ select = ["ASYNC", "B", "C4", "E", "F", "I", "PERF", "PT", "RUF", "SIM", "UP", "
 
 [tool.mypy]
 strict = true
-files = ["src", "sim", "tests"]
+files = ["src", "sim", "e2e", "tests"]
 exclude = ["externalscaler_pb2"]
 untyped_calls_exclude = ["token_backlog_scaler.externalscaler_pb2_grpc"]
 

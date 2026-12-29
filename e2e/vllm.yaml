@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: vllm }
+  template:
+    metadata:
+      labels: { app: vllm }
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: vllm
+          image: fake-vllm:e2e
+          env:
+            - { name: COLD_START_SECONDS, value: "10" }
+          readinessProbe:
+            httpGet: { path: /health, port: 8000 }
+            periodSeconds: 1
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+spec:
+  selector: { app: vllm }
+  ports:
+    - { port: 8000 }
+---
+# invalid on purpose
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mistake
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mistake }
+  template:
+    metadata:
+      labels: { app: mistake }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - { name: vllm, image: fake-vllm:e2e }
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: mistake
+spec:
+  scaleTargetRef: { name: mistake }
+  minReplicaCount: 1
+  triggers:
+    - type: external
+      metadata:
+        scalerAddress: token-backlog-scaler.keda:6000
+        service: vllm-pods
+        targetWaitSeconds: soon
