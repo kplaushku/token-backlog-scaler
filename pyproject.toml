@@ -42,6 +42,7 @@ select = ["ASYNC", "B", "C4", "E", "F", "I", "PERF", "PT", "RUF", "SIM", "UP", "
 strict = true
 files = ["src", "sim", "tests"]
 exclude = ["externalscaler_pb2"]
+untyped_calls_exclude = ["token_backlog_scaler.externalscaler_pb2_grpc"]
 
 [[tool.mypy.overrides]]
 module = "grpc_tools.*"
