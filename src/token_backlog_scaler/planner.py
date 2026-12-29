@@ -16,9 +16,9 @@ OBSERVATIONS = 20
 
 @dataclass(frozen=True)
 class PodSample:
-    waiting: float
-    prompt_tokens: float
-    first_tokens: float
+    waiting: float  # requests
+    prompt_tokens: float  # computed since start, without cached tokens
+    first_tokens: float  # requests since start
 
 
 @dataclass(frozen=True)
