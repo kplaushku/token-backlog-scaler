@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import socket
 import threading
 import time
@@ -78,6 +79,23 @@ def hangs(_request: BaseHTTPRequestHandler) -> None:
     time.sleep(1)
 
 
+def drips(request: BaseHTTPRequestHandler) -> None:
+    request.send_response(200)
+    request.end_headers()
+    with contextlib.suppress(OSError):
+        while True:
+            request.wfile.write(b"#")
+            time.sleep(0.02)
+
+
+def redirects(request: BaseHTTPRequestHandler) -> None:
+    if request.path == "/elsewhere":
+        answers(page())(request)
+    request.send_response(302)
+    request.send_header("Location", "/elsewhere")
+    request.end_headers()
+
+
 class Pod(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -133,24 +151,28 @@ def test_every_pod_behind_the_service_is_read(two_pods: tuple[Pod, Pod]) -> None
 
 @pytest.mark.parametrize(
     "answer",
-    [hangs, answers("busy", 503), answers("<html/>"), answers(page() + "#" * 1_000)],
-    ids=["hangs", "error", "not vllm", "endless"],
+    [hangs, drips, redirects, answers("busy", 503), answers("<html/>"), answers(page() + "#" * 1_000)],
+    ids=["hangs", "drips", "redirects", "error", "not vllm", "too large"],
 )
 def test_a_pod_that_does_not_answer_is_none(
     two_pods: tuple[Pod, Pod], answer: Answer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(vllm, "LARGEST_PAGE", 1_000)
     two_pods[1].answer = answer
+    began = time.monotonic()
     assert read(two_pods) == [PodSample(1, 2_000, 2), None]
+    assert time.monotonic() - began < 0.6
 
 
 def test_no_answer_at_all_is_an_error(two_pods: tuple[Pod, Pod]) -> None:
     for pod in two_pods:
         pod.answer = answers("busy", 503)
-    with pytest.raises(LookupError, match=r"none of the 2 pods behind vllm-pods\.models\.svc answered"):
+    with pytest.raises(
+        LookupError, match=r"none of the 2 pods behind vllm-pods\.models\.svc answered.*is \d+ the port"
+    ):
         read(two_pods)
 
 
 def test_no_pod_at_all_is_an_error(two_pods: tuple[Pod, Pod]) -> None:
-    with pytest.raises(LookupError, match=r"no ready pod behind other\.models\.svc: Name or service not known"):
+    with pytest.raises(LookupError, match=r"other\.models\.svc has no address \(Name or service not known\)"):
         read(two_pods, service="other")

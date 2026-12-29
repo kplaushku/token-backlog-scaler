@@ -2,7 +2,6 @@ import argparse
 import asyncio
 import logging
 import signal
-from concurrent.futures import ThreadPoolExecutor
 
 import grpc
 
@@ -11,8 +10,6 @@ from token_backlog_scaler.scaler import Scaler
 
 
 async def serve(port: int) -> None:
-    loop = asyncio.get_running_loop()
-    loop.set_default_executor(ThreadPoolExecutor(64))
     server = grpc.aio.server()
     add_ExternalScalerServicer_to_server(Scaler(), server)
     server.add_insecure_port(f"[::]:{port}")
@@ -20,7 +17,7 @@ async def serve(port: int) -> None:
     logging.info("listening on port %d", port)
     stop = asyncio.Event()
     for signal_ in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(signal_, stop.set)
+        asyncio.get_running_loop().add_signal_handler(signal_, stop.set)
     await stop.wait()
     await server.stop(grace=3)
 

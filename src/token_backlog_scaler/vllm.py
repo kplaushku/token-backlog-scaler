@@ -1,12 +1,11 @@
 """Reads the metrics of the vLLM pods behind a headless Service."""
 
 import asyncio
-import http.client
 import logging
 import math
 import socket
-import urllib.request
 
+import aiohttp
 from prometheus_client.parser import text_string_to_metric_families
 
 from token_backlog_scaler.planner import PodSample
@@ -23,7 +22,7 @@ NAMES = (WAITING, PROMPT_TOKENS, FIRST_TOKENS)
 
 # KEDA gives up after 3 seconds
 TIMEOUT = 2.0
-LARGEST_PAGE = 8 * 1024 * 1024
+LARGEST_PAGE = 4 * 1024 * 1024
 
 
 async def read_pods(service: str, namespace: str, port: int) -> dict[str, PodSample | None]:
@@ -32,30 +31,33 @@ async def read_pods(service: str, namespace: str, port: int) -> dict[str, PodSam
     try:
         found = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as error:
-        raise LookupError(f"no ready pod behind {host}: {error.strerror}") from error
+        raise LookupError(
+            f"{host} has no address ({error.strerror}): is it a headless Service, and is one of its pods ready?"
+        ) from error
     ips = sorted({str(address[0]) for *_, address in found})
     addresses = [f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}" for ip in ips]
-    samples = dict(zip(addresses, await asyncio.gather(*map(_read_pod, addresses)), strict=True))
-    if not any(samples.values()):
-        raise LookupError(f"none of the {len(samples)} pods behind {host} answered with vLLM metrics on port {port}")
-    return samples
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=TIMEOUT)) as session:
+        samples = await asyncio.gather(*(_read_pod(session, address) for address in addresses))
+    if not any(samples):
+        raise LookupError(
+            f"none of the {len(samples)} pods behind {host} answered with vLLM metrics: is {port} the port of vLLM?"
+        )
+    return dict(zip(addresses, samples, strict=True))
 
 
-async def _read_pod(address: str) -> PodSample | None:
+async def _read_pod(session: aiohttp.ClientSession, address: str) -> PodSample | None:
     try:
-        async with asyncio.timeout(TIMEOUT):
-            return parse(await asyncio.to_thread(_fetch, address))
-    except (OSError, http.client.HTTPException, ValueError) as error:
+        async with session.get(f"http://{address}/metrics", allow_redirects=False) as response:
+            response.raise_for_status()
+            page = bytearray()
+            async for chunk in response.content.iter_any():
+                page += chunk
+                if len(page) > LARGEST_PAGE:
+                    raise ValueError(f"the page is larger than {LARGEST_PAGE} bytes")
+        return parse(page.decode())
+    except (aiohttp.ClientError, TimeoutError, ValueError) as error:
         log.warning("no answer from %s: %s", address, str(error) or type(error).__name__)
         return None
-
-
-def _fetch(address: str) -> str:
-    with urllib.request.urlopen(f"http://{address}/metrics", timeout=TIMEOUT) as response:
-        page: bytes = response.read(LARGEST_PAGE + 1)
-    if len(page) > LARGEST_PAGE:
-        raise ValueError(f"the page is larger than {LARGEST_PAGE} bytes")
-    return page.decode()
 
 
 def parse(page: str) -> PodSample:
