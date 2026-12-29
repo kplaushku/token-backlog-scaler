@@ -156,19 +156,19 @@ def compare(pool: ProcessPoolExecutor, scenario: Scenario) -> None:
 
 def sensitivity(pool: ProcessPoolExecutor) -> None:
     print("What the other policies cost, compared with this scaler, to get as many requests in time.")
-    print("Settings are picked after seeing the results, for each line. A dash means that no setting gets there.\n")
-    print(f"{'':32} {'this scaler':>16}" + "".join(f"{other.name.split(',')[0]:>20}" for other in OTHERS))
+    print("Settings are picked for each line after seeing the results. A dash means that no setting gets there.\n")
+    headers = ("fixed", "GPU", "waiting", "in flight", "load tested")
+    print(f"{'':25} {'':4} {'this scaler':>14}" + "".join(f"{header:>12}" for header in headers))
     for title, scenario in SENSITIVITY.items():
         for name in TRACES:
             outcomes = measure(pool, name, scenario, (SCALER, *OTHERS))
             scaler = outcomes[SCALER.name, SCALER.settings[0]]
-            cells = []
+            line = f"{title:25} {name} {scaler.in_time:6.1%} {scaler.replica_hours:5.2f} h"
             for other in OTHERS:
                 setting = cheapest_match(outcomes, other, scaler.in_time)
                 hours = None if setting is None else outcomes[other.name, setting].replica_hours
-                cells.append("-" if hours is None else f"{hours / scaler.replica_hours - 1:+.0%}")
-            measured = f"{scaler.in_time:.1%} {scaler.replica_hours:6.2f} h"
-            print(f"{title:27} {name} {measured:>16}" + "".join(f"{cell:>20}" for cell in cells), flush=True)
+                line += f"{'-' if hours is None else f'{hours / scaler.replica_hours - 1:+.0%}':>12}"
+            print(line, flush=True)
 
 
 def main() -> None:
